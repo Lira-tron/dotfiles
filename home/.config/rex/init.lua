@@ -95,4 +95,5 @@ rex.action({
   run = require("sessions").pick,
 })
 
+rex.bind("cmd+n", "create_session")
 rex.bind("shift+cmd+n", "create_session")
