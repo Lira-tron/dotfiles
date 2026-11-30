@@ -39,6 +39,50 @@ T.test("opening uses the owning host, worktree cwd and matching session only", f
   assert(#state.selected == 2)
 end)
 
+T.test("directory sessions match exact names with only the remote prefix removed", function()
+  T.patch(rex, "call", function(method)
+    assert(method == "session.list", "name matching must not inspect terminal panes")
+    return { sessions = {
+      { session_id = "session:remote", label = "🥊-Project" },
+      { session_id = "session:local", label = "Local" },
+      { session_id = "session:tree", label = "🥊🌴-Project" },
+      { session_id = "session:longer", label = "🥊-Project-extra" },
+    } }
+  end)
+  local sessions = actions.sessions_by_name()
+  assert(sessions.Project.session_id == "session:remote")
+  assert(sessions.Local.session_id == "session:local")
+  assert(sessions["Project-extra"].session_id == "session:longer")
+  assert(sessions.project == nil and sessions["🥊-Project"] == nil)
+end)
+
+T.test("opening a directory ignores tab paths and reuses only a matching session name", function()
+  local state = { sessions = { { session_id = "session:other", label = "🥊-Other" } }, created = 0, selected = {} }
+  T.patch(actions, "session_name", function() return "Project" end)
+  T.patch(actions, "sessions_by_path", function() error("Directory opening must not inspect tab paths") end)
+  T.patch(rex, "call", function(method, args)
+    if method == "session.list" then return { sessions = state.sessions } end
+    assert(method == "session.create")
+    assert(args.label == "🥊-Project")
+    assert(args.initial_windows[1].layout.block.options.cwd == "/projects/Project")
+    state.created = state.created + 1
+    return { session_id = "session:new" }
+  end)
+  T.patch(fs, "run", function(argv)
+    if argv[1] == "uname" then return "Linux\n" end
+    assert(argv[1] == "rex" and argv[2] == "do" and argv[3] == "session.select")
+    state.selected[#state.selected + 1] = argv[4]
+    return ""
+  end)
+  actions.open("/projects/Project", false)
+  assert(state.created == 1 and state.selected[1] == "session_id=session:new")
+  for _, label in ipairs({ "🥊-Project", "Project" }) do
+    state.sessions = { { session_id = "session:existing", label = label } }
+    actions.open("/projects/Project", false)
+    assert(state.created == 1 and state.selected[#state.selected] == "session_id=session:existing")
+  end
+end)
+
 T.test("worktree and directory selections preserve their naming type", function()
   local opened = {}
   T.patch(actions, "open", function(path, worktree) opened[#opened + 1] = { path, worktree } end)

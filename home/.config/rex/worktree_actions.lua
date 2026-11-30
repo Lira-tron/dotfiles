@@ -73,6 +73,15 @@ function M.sessions_by_path()
   return found
 end
 
+function M.sessions_by_name()
+  local found = {}
+  for _, session in ipairs(call("session.list").sessions or {}) do
+    local name = session.label:gsub("^🥊%-", "")
+    found[name] = found[name] or session
+  end
+  return found
+end
+
 function M.with_sessions(items)
   local sessions = M.sessions_by_path()
   for _, item in ipairs(items) do
@@ -96,9 +105,15 @@ end
 
 function M.open(path, worktree)
   local remote = fs.trim(fs.run({ "uname", "-s" })) ~= "Darwin"
-  local label = M.label(M.session_name(path), worktree, remote)
-  local found = M.sessions_by_path()[M.session_root(path)] or {}
-  local id = found[1] and found[1].session_id
+  local name = M.session_name(path)
+  local label = M.label(name, worktree, remote)
+  local session
+  if worktree then
+    session = (M.sessions_by_path()[M.session_root(path)] or {})[1]
+  else
+    session = M.sessions_by_name()[name]
+  end
+  local id = session and session.session_id
   if not id then
     id = call("session.create", {
       label = label,

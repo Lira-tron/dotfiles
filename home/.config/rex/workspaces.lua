@@ -88,14 +88,22 @@ local function workspace_operation(ctx, operation, value, name)
   end
   if operation == "directories" then
     local directories = {}
+    local sessions = worktrees.sessions_by_name()
     for line in fs.run({
       "/bin/zsh", "-c",
       'if [[ -d "${WORKPLACE_DIR:-$HOME/workplace}" ]]; then fd -t d -d 1 . "${WORKPLACE_DIR:-$HOME/workplace}" --format "{/}\t{}"; fi',
     }, cwd):gmatch("[^\n]+") do
       local label, path = line:match("^(.-)\t(.+)$")
-      if path then directories[#directories + 1] = { name = label, title = label, path = path } end
+      if path then
+        local session = sessions[label]
+        directories[#directories + 1] = {
+          name = label, title = session and session.label or label, path = path,
+          session_id = session and session.session_id,
+        }
+      end
     end
-    return worktrees.with_sessions(directories)
+    table.sort(directories, function(a, b) return a.name:lower() < b.name:lower() end)
+    return directories
   end
   if operation == "close_session" then
     assert(value:sub(1, 8) == "session:", "Choose a session to close.")

@@ -3,7 +3,7 @@ local actions, calls, commands, starts, picks
 local ctx, remote_error, failed_operation, selection, menu_action, picked, layer
 local remote_call, elapsed, pick_hosts
 local inputs, name, start_error, prompt_order, tree_rows, encoded
-local tree_sessions, layer_error, close_confirmation
+local tree_sessions, named_sessions, layer_error, close_confirmation
 local source = arg[1] or "workspaces.lua"
 local foreign_cwd = "/workplace/someone/Example/src/Example/dotfiles/dotfiles"
 
@@ -17,6 +17,7 @@ local function setup(remote)
   prompt_order, encoded = {}, {}
   tree_rows = "[tree] ExampleService · feature-branch\ttree-id\n"
   tree_sessions = { ["tree-id"] = { session_id = "session:tree", label = "Renamed session" } }
+  named_sessions = {}
   layer_error, close_confirmation = nil, nil
   local exec = setmetatable({
     start = function(argv, opts)
@@ -120,6 +121,7 @@ local function setup(remote)
     connect = function(value)
       commands[#commands + 1] = { operation = "connect", value = value, remote = remote_call }
     end,
+    sessions_by_name = function() return named_sessions end,
     with_sessions = function(items)
       for _, item in ipairs(items) do
         local session = tree_sessions[item.id or item.path]
@@ -298,6 +300,20 @@ test("directory discovery for the N picker runs on the pane's host", function()
     assert(#result == 1 and result[1].name == "project" and result[1].path == "/tmp/my projects/project/")
     assert(commands[#commands].remote == remote)
     assert(#picks == 0 and layer == nil and #starts == 0)
+  end
+end)
+
+test("the N picker matches session names instead of the folders used by their tabs", function()
+  for _, remote in ipairs({ false, true }) do
+    setup(remote)
+    tree_sessions["/tmp/my projects/project/"] = { session_id = "session:other", label = "🥊-other" }
+    local result = run({ operation = "directories" })
+    assert(result[1].title == "project" and result[1].session_id == nil,
+      "an unrelated session's tab must not hide this directory")
+    named_sessions.project = { session_id = "session:project", label = "🥊-project" }
+    result = run({ operation = "directories" })
+    assert(result[1].title == "🥊-project" and result[1].session_id == "session:project",
+      "the matching session name must replace the directory even without a tab in it")
   end
 end)
 
