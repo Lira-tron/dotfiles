@@ -3,7 +3,8 @@
 
 _tv_tab_compadd() {
   local -a options queries descriptions ignored hits shown
-  zparseopts -a options P: p: S: s: i: I: W: r: R: M+: q Q f U C E: \
+  local -A metadata
+  zparseopts -a options -A metadata P: p: S: s: i: I: W: r: R: M+: q Q f U C E: \
     O:=queries A:=queries D:=queries d:=descriptions \
     X+:=ignored x:=ignored J:=ignored V:=ignored a=ignored k=ignored \
     n=ignored l=ignored o::=ignored 1=ignored 2=ignored e=ignored F:=ignored
@@ -16,15 +17,43 @@ _tv_tab_compadd() {
     shown=("${(@P)descriptions[2]}")
   fi
   builtin compadd -A hits -D shown "$@"
-  local match label index
+  local match label kind detail file_path index
   for (( index = 1; index <= $#hits; index++ )); do
     match=$hits[index]
     label=${shown[index]:-${(q)match}}
     label=${label//$'\t'/ }
     label=${label//$'\n'/ }
+    kind=${metadata[-J]:-${metadata[-V]}}
+    case $kind in
+      *directories*|*directory*) kind=dir ;;
+      files|file|*-files|*' files'|-default-|'')
+        if (( ${+metadata[-f]} )) || [[ $kind != (-default-|'') ]]; then
+          file_path="${metadata[-W]:-${IPREFIX}${metadata[-p]}}"
+          file_path="${file_path:+${file_path%/}/}$match"
+          if [[ $match == */ || -d ${~file_path} ]]; then
+            kind=dir
+          else
+            kind=file
+          fi
+        else
+          kind=value
+        fi ;;
+      *options*|*flags*) kind=option ;;
+      *commands*|*command*) kind=command ;;
+      *values*|*arguments*|argument-*|option-*) kind=value ;;
+    esac
+    detail=''
+    if [[ $kind != (file|dir) && $label == *' -- '* \
+        && $label != "${match% }" && $label != "${(q)match}" ]]; then
+      detail=${label#* -- }
+      label=${label%% -- *}
+      label=${label%"${label##*[![:space:]]}"}
+    fi
     local -a record=("$PREFIX" "$IPREFIX" "$SUFFIX" "$ISUFFIX" "$match" "${options[@]}")
     _tv_tab_records+=("${(pj:\0:)record}")
-    _tv_tab_labels+=("$#_tv_tab_records"$'\t'"$label")
+    _tv_tab_labels+=("$label")
+    _tv_tab_kinds+=("$kind")
+    _tv_tab_details+=("$detail")
   done
   builtin compadd "$@"
 }
@@ -60,16 +89,25 @@ tv-tab-complete() {
     zle expand-or-complete
     return
   fi
-  local -a _tv_tab_records _tv_tab_labels
+  local -a _tv_tab_records _tv_tab_labels _tv_tab_kinds _tv_tab_details
   local _tv_tab_choice
   zle .tv-tab-capture
   (( $#_tv_tab_records )) || return 0
   if (( $#_tv_tab_records == 1 )); then
     _tv_tab_choice=1
   else
+    local index label_width=0 kind_width=0
+    for (( index = 1; index <= $#_tv_tab_records; index++ )); do
+      (( ${#_tv_tab_labels[index]} > label_width )) && label_width=${#_tv_tab_labels[index]}
+      (( ${#_tv_tab_kinds[index]} > kind_width )) && kind_width=${#_tv_tab_kinds[index]}
+    done
     zle -I
     _tv_tab_choice=$(
-      print -rl -- "${_tv_tab_labels[@]}" |
+      for (( index = 1; index <= $#_tv_tab_records; index++ )); do
+        printf '%s\t%-*s  %-*s  %s\n' "$index" \
+          "$label_width" "$_tv_tab_labels[index]" "$kind_width" "$_tv_tab_kinds[index]" \
+          "$_tv_tab_details[index]"
+      done |
         command tv --height 12 --no-preview --no-remote --no-help-panel --no-status-bar \
           --source-display '{split:\t:1}' --source-output '{split:\t:0}' \
           --keybindings $'enter="confirm_selection"\ntab="select_next_entry"\nbacktab="select_prev_entry"'
