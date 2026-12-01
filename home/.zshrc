@@ -21,7 +21,6 @@ for dump in ~/.zcompdump(N.mh+24); do
 done
 compinit -C
 
-source ~/.config/zsh/fzf-tab/fzf-tab.plugin.zsh
 source $BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 source $BREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 # source $BREW_PREFIX/share/zsh-history-substring-search/zsh-history-substring-search.zsh
@@ -103,6 +102,8 @@ function zvm_after_init() {
   bindkey '^T' tv-smart-autocomplete
 
   [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+  bindkey -M emacs '^I' tv-tab-complete
+  bindkey -M viins '^I' tv-tab-complete
 
 }
 
@@ -340,13 +341,8 @@ zstyle ':completion:*' format $'\e[2;37m-%d\e[m'
 zstyle ':completion:*:git:*' group-order 'main commands' 'alias commands' 'external commands'
 zstyle ':completion:*' group-name ''
 zstyle ':completion:*' menu select
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always $realpath'
-zstyle ':fzf-tab:*' switch-group '<' '>'
-zstyle ':fzf-tab:*' fzf-command ftb-tmux-popup
-
-# prefix query to search
-zstyle ':fzf-tab:*' query-string prefix first
 source <(carapace _carapace)
+source "$HOME/.config/zsh/tv-tab.zsh"
 
 [[ "$TERM_PROGRAM" == "vscode" ]] && . "$(code --locate-shell-integration-path zsh)"
 
