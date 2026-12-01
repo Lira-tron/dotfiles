@@ -1,0 +1,6 @@
+name: rex
+description: Rex terminal multiplexer
+parsing: disabled
+completion:
+  positionalany:
+    - "$carapace.bridge.Cobra([rex])"
