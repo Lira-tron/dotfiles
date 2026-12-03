@@ -1,5 +1,5 @@
 local function copy_text(text)
-  if vim.fn.has("clipboard") == 1 then
+  if vim.g.neovide then
     return vim.fn.setreg("+", text) == 0
   end
   -- Use the existing terminal clipboard integration for remote sessions.

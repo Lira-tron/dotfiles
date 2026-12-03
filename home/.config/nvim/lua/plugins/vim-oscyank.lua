@@ -6,13 +6,17 @@ return {
     vim.g.oscyank_max_length = 0
   end,
   config = function()
-    -- Below autocmd is for copying to OSC52 for any yank operation,
-    -- see https://github.com/ojroques/vim-oscyank#copying-from-a-register
+    -- Forward unnamed and clipboard-register operations to the terminal.
     vim.api.nvim_create_autocmd("TextYankPost", {
       pattern = "*",
       callback = function()
-        if vim.v.event.regname == "" then
-          vim.cmd('OSCYankRegister "')
+        local reg = vim.v.event.regname
+        if not vim.g.neovide and (reg == "" or reg == "+" or reg == "*") then
+          local text = table.concat(vim.v.event.regcontents, "\n")
+          if vim.v.event.regtype == "V" then
+            text = text .. "\n"
+          end
+          vim.fn.OSCYank(text)
         end
       end,
     })

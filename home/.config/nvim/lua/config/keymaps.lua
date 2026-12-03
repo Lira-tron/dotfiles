@@ -796,7 +796,11 @@ end
 -- Function to copy file path to clipboard
 local function copy_filepath_to_clipboard()
   local filePath = vim.fn.expand("%:p") -- Gets the absolute file path
-  vim.fn.setreg("+", filePath)          -- Copy the file path to the clipboard register
+  if vim.g.neovide then
+    vim.fn.setreg("+", filePath)
+  else
+    vim.fn.OSCYank(filePath) -- Copy through the terminal to the local clipboard
+  end
   vim.notify(filePath, vim.log.levels.INFO)
   vim.notify("Path copied to clipboard: ", vim.log.levels.INFO)
 end
