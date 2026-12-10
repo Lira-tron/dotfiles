@@ -1,5 +1,11 @@
 return {
   "folke/snacks.nvim",
+  init = function()
+    -- Rex uses libghostty, but Snacks does not recognize its terminal name.
+    if vim.env.TERM_PROGRAM == "rex" then
+      vim.env.SNACKS_GHOSTTY = "true"
+    end
+  end,
   opts = {
     picker = {
       layout = {
@@ -206,11 +212,12 @@ return {
     -- Open the image under the cursor full screen
     -- The inline `max_width`/`max_height` above do NOT apply here, image
     -- buffers are sized to the window they live in, so a full screen window
-    -- means a full screen image. Press `q` to close it
+    -- means a full screen image. Press `q` or Escape to close it
     {
       "<leader>fif",
       function()
         local function open(src)
+          local image_placement
           local win = Snacks.win({
             width = 0,
             height = 0,
@@ -220,8 +227,26 @@ return {
             backdrop = false,
             wo = { winblend = 0 },
             bo = { bufhidden = "wipe" },
+            keys = { ["<Esc>"] = "close" },
+            on_close = function()
+              if image_placement then
+                Snacks.image.terminal.request({
+                  a = "d",
+                  d = "i",
+                  i = image_placement.img.id,
+                  p = image_placement.id,
+                })
+              end
+            end,
           })
-          Snacks.image.buf.attach(win.buf, { src = src })
+          Snacks.image.buf.attach(win.buf, {
+            src = src,
+            on_update = function(placement)
+              image_placement = placement
+              -- Draw directly so the full-screen image does not need underline colors.
+              placement:render_fallback(placement:state())
+            end,
+          })
         end
         -- Already inside an image buffer, so just blow up that same image
         if vim.bo.filetype == "image" then
