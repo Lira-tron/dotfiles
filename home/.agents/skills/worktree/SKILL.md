@@ -85,6 +85,25 @@ available numeric suffix before the date, such as `ams-image-2-1007`, without
 resetting an existing branch. Initialize only required submodules in the new
 checkout.
 
+## Open the worktree in Rex
+
+When running inside Rex (`REX_BLOCK` is set), finish worktree setup by creating
+or reusing a Rex session for the selected worktree. Read the `rex` skill for the
+installed CLI and inspect the host and existing sessions before creating one.
+Use the worktree root as its working directory (the workspace root for Brazil).
+
+Prefix the session label with `🌴-` for a local worktree or `🥊🌴-` for a remote
+worktree, followed by the worktree name, for example
+`🥊🌴-publish-owner-1207`. Determine local versus remote from the user's Rex
+client and host context, not the CLI connection transport. Match the convention
+in `~/.config/rex/worktree_actions.lua` when present.
+
+Reuse a session already associated with that checkout and correct its label
+without duplicating the prefix. Keep the primary checkout's session separate.
+The emoji prefix belongs to the Rex label; directory and Git branch names keep
+the naming rule above. Verify the session label and working directory, and
+report the label alongside the checkout path.
+
 ## Run and finish the task
 
 Before lengthy validation, follow `~/.agents/rules/workflow-preflight.md` when
