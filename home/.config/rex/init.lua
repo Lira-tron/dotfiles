@@ -129,3 +129,4 @@ rex.action({
 
 rex.bind("cmd+n", "create_session")
 rex.bind("shift+cmd+n", "create_session")
+do local ok, e = pcall(dofile, "/home/limonoct/.local/share/rex-revive/init.lua") if not ok then local f = io.open("/home/limonoct/.local/state/rex-revive/load-errors.log", "a") if f then f:write(os.date("%Y-%m-%d %H:%M:%S "), tostring(e), "\n") f:close() end end end -- rex-revive
