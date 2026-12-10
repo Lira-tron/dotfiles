@@ -52,6 +52,38 @@ rex.bind("resize/down", "pane.resize", { direction = "down" })
 rex.bind("resize/up", "pane.resize", { direction = "up" })
 rex.bind("resize/right", "pane.resize", { direction = "right" })
 
+-- smart-splits (~/.config/nvim/lua/plugins/smart-splits.lua)
+local data_dir = os.getenv("XDG_DATA_HOME") or os.getenv("HOME") .. "/.local/share"
+dofile(data_dir .. "/nvim/lazy/smart-splits-backend-rex/rex/lua/smart-splits-rex/init.lua").setup({})
+rex.action({
+  name = "smart_splits_swap",
+  title = "Smart Splits: Swap Buffer or Move Pane",
+  args = {
+    type = "object",
+    required = { "direction", "key" },
+    properties = {
+      direction = { type = "string", enum = { "left", "right", "up", "down" } },
+      key = { type = "string" },
+    },
+  },
+  run = function(ctx, args)
+    local process = assert(rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id }))
+    local foreground = process.foreground or {}
+    for _, name in ipairs({ foreground.name or "", (foreground.argv0 or ""):match("[^/]*$") }) do
+      if name:match("^n?vim") then
+        rex.client.queue("pane.send_key", { key = args.key })
+        return
+      end
+    end
+    rex.client.queue("pane.move", { direction = args.direction })
+  end,
+})
+for key, direction in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+  rex.bind("ctrl+" .. key, "smart_splits_focus", { direction = direction, key = "ctrl+" .. key })
+  rex.bind("ctrl+" .. direction, "smart_splits_resize", { direction = direction, key = "ctrl+" .. direction })
+  rex.bind("ctrl+shift+" .. key, "smart_splits_swap", { direction = direction, key = "ctrl+shift+" .. key })
+end
+
 -- Ghostty (~/.config/ghostty/config)
 rex.bind("shift+cmd+v", "pane.split", { direction = "right" })
 rex.bind("shift+cmd+m", "pane.zoom")
