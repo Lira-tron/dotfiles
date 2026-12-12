@@ -1,4 +1,5 @@
 local M = {}
+local paths = require("paths")
 local TERMINAL = "com.superlogical.terminal"
 
 local function trim_url(url)
@@ -14,27 +15,74 @@ local function trim_url(url)
   return url
 end
 
+local function inside_url(text, position)
+  local first = position - 1
+  while first > 0 and not text:sub(first, first):match("[%s%z\"'`<>()%[%]]") do first = first - 1 end
+  return text:sub(first + 1, position - 1):find("://", 1, true) ~= nil
+end
+
+local function destination(url)
+  if url:match("^www%.[%a][%w%.%-]*%.%a%a") then url = "https://" .. url end
+  if url:match("^%a[%w+.-]*://[%w%[/]") then return url end
+end
+
 function M.items(text)
-  -- Keep OSC 8 targets even when the terminal displays a label instead of its URL.
-  local function osc(body)
-    local url = body:match("^8;[^;]*;(.*)$")
-    return url and (" " .. url .. " ") or ""
+  -- Rex renders blank cells as cursor-forward escapes; keep those word boundaries.
+  text = text:gsub("\27%[%d*C", " "):gsub("\27%[[0-?]*[ -/]*[@-~]", "")
+  local links = {}
+  local function named(url, label)
+    url = destination(url) or (paths.candidate(url) and url)
+    if not url then return " " end
+    links[#links + 1] = { url = url, label = label:gsub("%s+", " "):match("^%s*(.-)%s*$") }
+    return "\0" .. #links .. "\0"
   end
-  text = text:gsub("\27%]([^\7\27]*)\27\\", osc):gsub("\27%]([^\7\27]*)\7", osc)
-  text = text:gsub("\27%[[0-?]*[ -/]*[@-~]", "")
-  local latest = {}
-  for position, url in text:gmatch("()(%a[%w+.-]*://[^%s%c<>\"'`]+)") do
-    latest[trim_url(url)] = position
+  -- Mark named links before scanning plain text, so their labels cannot become URLs.
+  text = text:gsub("\27%]([^\7\27]*)\27\\", "\27]%1\7")
+  text = text:gsub("\27%]8;[^;\7]*;([^\7]+)\7(.-)\27%]8;[^;\7]*;\7", named)
+  text = text:gsub("\27%]([^\7]*)\7", function(body)
+    local url = body:match("^8;[^;]*;(.+)$")
+    return url and named(url, "") or ""
+  end)
+  text = text:gsub("%[([^%]\r\n]+)%](%b())", function(label, target)
+    target = target:sub(2, -2)
+    local url = target:match("^<(.+)>$") or target:match("^(%S+)")
+    if url and (destination(url) or paths.candidate(url)) then return named(url, label) end
+  end)
+  text = text:gsub("([\"'`])([^\r\n]-)%1", function(_, value)
+    if paths.candidate(value) then return named(value, "") end
+  end)
+
+  local latest, titles = {}, {}
+  local function add(position, url)
+    url = destination(trim_url(url))
+    if url and not inside_url(text, position) then latest[url] = math.max(latest[url] or 0, position) end
   end
-  for position, url in text:gmatch("()(www%.[^%s%c<>\"'`]+)") do
+  -- Follow sesh's scheme, character, and overlap rules; retain balanced Markdown parentheses.
+  local characters = "[%w%-+&@#/%%?=~_|!:,.;()%[%]]+"
+  for _, scheme in ipairs({ "https?", "ftp", "file", "ssh" }) do
+    for position, url in text:gmatch("()(" .. scheme .. "://" .. characters .. ")") do add(position, url) end
+  end
+  for position, url in text:gmatch("()(www%." .. characters .. ")") do
     if position == 1 or not text:sub(position - 1, position - 1):match("[%w_@./%-]") then
-      url = "https://" .. trim_url(url)
-      latest[url] = math.max(latest[url] or 0, position)
+      add(position, url)
     end
+  end
+  for position, value in text:gmatch("()([^%s%z<>\"'`]+)") do
+    value = trim_url(value:gsub("^[%(%[{]+", ""))
+    if paths.candidate(value) then latest[value] = position end
+  end
+  for position, index in text:gmatch("()%z(%d+)%z") do
+    local link = links[tonumber(index)]
+    latest[link.url] = math.max(latest[link.url] or 0, position)
+    if link.label ~= "" and link.label ~= link.url then titles[link.url] = link.label end
   end
   local items = {}
   for url in pairs(latest) do
-    items[#items + 1] = { id = url, title = url, icon = "link" }
+    local is_path = paths.candidate(url)
+    items[#items + 1] = {
+      id = url, label = titles[url], title = titles[url] and (titles[url] .. ": " .. url) or url,
+      icon = is_path and "document" or "link", detail = is_path and "path" or "url",
+    }
   end
   table.sort(items, function(a, b) return latest[a.id] > latest[b.id] end)
   return items
@@ -56,18 +104,38 @@ function M.collect(ctx)
     if not snapshot then error(err, 0) end
     parts[#parts + 1], offset = snapshot.data, offset + #snapshot.data
   end
-  return M.items(table.concat(parts))
+  local items, seen = {}, {}
+  local resolve = paths.resolver(ctx)
+  for _, item in ipairs(M.items(table.concat(parts))) do
+    if item.detail == "path" then
+      local file = resolve(item.id)
+      if file then
+        item.id, item.path, item.line = file.path, file.path, file.line
+        item.title = (item.label and (item.label .. ": ") or "") .. file.path
+        if file.line then item.title = item.title .. ":" .. file.line end
+      else
+        item = nil
+      end
+    end
+    if item and not seen[item.id] then
+      seen[item.id], items[#items + 1] = true, item
+    end
+  end
+  return items
 end
 
 local function choose(items)
   local first, page_size = 1, 1998
   while true do
     local page = {}
-    for i = first, math.min(first + page_size - 1, #items) do page[#page + 1] = items[i] end
+    for i = first, math.min(first + page_size - 1, #items) do
+      local item = items[i]
+      page[#page + 1] = { id = item.id, title = item.title, icon = item.icon, detail = item.detail }
+    end
     if first > 1 then page[#page + 1] = { id = "newer", title = "Newer URLs…" } end
     if first + page_size <= #items then page[#page + 1] = { id = "older", title = "Older URLs…" } end
     local choice, why, detail = rex.ui.pick({
-      title = "URLs · newest first", placeholder = "Filter URLs", items = page,
+      title = "URLs and paths · newest first", placeholder = "Filter URLs and paths", items = page,
     })
     if choice == "older" then
       first = first + page_size
@@ -82,18 +150,21 @@ end
 
 function M.pick(ctx)
   local items = M.collect(ctx)
-  if #items == 0 then error("No URLs found in this pane's screen or retained scrollback.", 0) end
   local url = choose(items)
   if not url then return end
+  local selected
+  for _, item in ipairs(items) do if item.id == url then selected = item end end
+  local is_path = selected.detail == "path"
   local action, why, detail = rex.ui.pick({
-    title = url,
+    title = selected.title,
     items = {
-      { id = "open", title = "Open in browser", icon = "globe" },
-      { id = "copy", title = "Copy URL", icon = "document" },
+      { id = "copy", title = is_path and "Copy path" or "Copy URL", icon = "document" },
+      { id = "open", title = is_path and "Open in Neovim" or "Open in browser", icon = is_path and "terminal" or "globe" },
     },
   })
   if action == nil and why ~= "cancelled" then error(detail or why or "URL actions unavailable", 0) end
   if action == "open" then
+    if is_path then return paths.open(ctx, selected) end
     rex.client.queue("client.url.open", { url = url })
   elseif action == "copy" then
     local result, err = rex.exec({ "/usr/bin/pbcopy" }, { stdin = url })

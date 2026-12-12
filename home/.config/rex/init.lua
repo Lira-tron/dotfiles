@@ -132,8 +132,8 @@ rex.bind("shift+cmd+n", "create_session")
 
 rex.action({
   name = "url_picker_native",
-  title = "Open or Copy URL…",
-  description = "Pick a URL from this pane's screen and scrollback, newest first",
+  title = "Open or Copy URL or Path…",
+  description = "Pick a URL or file path from this pane's screen and scrollback, newest first",
   run = require("urls").pick,
 })
 rex.bind("shift+cmd+u", "url_picker_native")

@@ -26,7 +26,7 @@ print("PASS: session creation uses its own picker and existing shortcuts stay in
 
 assert(bindings["shift+cmd+u"] == "url_picker_native")
 assert(actions.url_picker_native.run == require("urls").pick)
-assert(actions.url_picker_native.title == "Open or Copy URL…")
+assert(actions.url_picker_native.title == "Open or Copy URL or Path…")
 print("PASS: Shift+Cmd+U opens the native URL picker")
 
 local process, queued

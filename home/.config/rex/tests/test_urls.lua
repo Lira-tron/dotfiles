@@ -35,6 +35,27 @@ test("bare www addresses normalize without duplicating full URLs", function()
   expect_urls("https://www.example.com/a", { "https://www.example.com/a" })
 end)
 
+test("sesh-style recognition excludes placeholders and URLs embedded in URLs", function()
+  expect_urls("https://… while https://... https://...,while https:// www. not-a-scheme://example.com", {})
+  expect_urls("see https://example.com/a?b=1, and https://example.com/a?b=1 again", {
+    "https://example.com/a?b=1",
+  })
+  expect_urls("https://www.example.com/?next=ftp://files.example.org/path", {
+    "https://www.example.com/?next=ftp://files.example.org/path",
+  })
+  expect_urls("Thepickershouldshowhttps://example.com/latest", { "https://example.com/latest" })
+end)
+
+test("VT cursor-forward spaces keep surrounding prose out of URLs", function()
+  for _, gap in ipairs({ "\27[1C", "\27[C", "\27[12C" }) do
+    expect_urls("The" .. gap .. "picker" .. gap .. "should" .. gap .. "show" .. gap
+      .. "https://example.com/latest" .. gap .. "first.", { "https://example.com/latest" })
+    expect_urls("https://example.com/first" .. gap .. "https://example.com/latest", {
+      "https://example.com/latest", "https://example.com/first",
+    })
+  end
+end)
+
 test("OSC hyperlinks survive while colors and terminal titles are removed", function()
   expect_urls("\27]0;https://title.invalid\7"
     .. "https://exa\27[31mmple.com/plain\27[0m\n"
@@ -44,6 +65,32 @@ test("OSC hyperlinks survive while colors and terminal titles are removed", func
   })
 end)
 
+test("named terminal links show their label followed by the destination", function()
+  local url = "https://example.com/markdown-test"
+  local items = urls.items("\27]8;;" .. url .. "\27\\\27[1mExample\27[1Cpage\27[0m\27]8;;\27\\")
+  assert(#items == 1 and items[1].id == url)
+  assert(items[1].title == "Example page: " .. url)
+end)
+
+test("literal Markdown labels and balanced URL parentheses are preserved", function()
+  local url = "https://example.org/wiki/Test_(example)"
+  local items = urls.items("[Example page](" .. url .. ")")
+  assert(#items == 1 and items[1].id == url)
+  assert(items[1].title == "Example page: " .. url)
+end)
+
+test("deduplication keeps the latest label across rendered and literal Markdown", function()
+  local url = "https://example.com/page"
+  local rendered = "\27]8;;" .. url .. "\7Rendered label\27]8;;\7"
+  local literal = "[Literal label](" .. url .. ")"
+  local items = urls.items(literal .. "\nhttps://middle.test\n" .. rendered)
+  assert(#items == 2 and items[1].id == url and items[1].title == "Rendered label: " .. url)
+  items = urls.items(rendered .. "\nhttps://middle.test\n" .. literal)
+  assert(#items == 2 and items[1].id == url and items[1].title == "Literal label: " .. url)
+  items = urls.items("\27]8;;" .. url .. "\7" .. url .. "\27]8;;\7")
+  assert(#items == 1 and items[1].title == url, "a URL label must not repeat the URL")
+end)
+
 test("URLs retain escaped characters and non-web schemes", function()
   expect_urls('file:///tmp/a%20b.txt ftp://files.example.net/a ssh://host/path', {
     "ssh://host/path", "ftp://files.example.net/a", "file:///tmp/a%20b.txt",
@@ -51,11 +98,12 @@ test("URLs retain escaped characters and non-web schemes", function()
   expect_urls("No links here.", {})
 end)
 
-local calls, picks, queued, copied, answers, capture, capture_error, chunks, copy_error, copy_result
+local calls, picks, queued, copied, answers, capture, capture_error, chunks, copy_error, copy_result, file_listings, created
 local ctx = { block_id = "block:remote", session_id = "session:remote", server = "devbox" }
 local function setup()
   calls, picks, queued, answers, chunks = {}, {}, {}, {}, {}
   copied, capture_error, copy_error = nil, nil, nil
+  file_listings, created = {}, nil
   capture = { content = "https://old.test\nhttps://new.test" }
   copy_result = { ok = true }
   rex = {
@@ -64,6 +112,9 @@ local function setup()
       calls[#calls + 1] = { method = method, args = args }
       if capture_error then return nil, capture_error end
       if method == "format" then return capture end
+      if method == "list_dir" then
+        return file_listings[args.path] or { path = args.path, entries = {}, status = "missing" }
+      end
       assert(method == "blob_read")
       return table.remove(chunks, 1)
     end },
@@ -83,6 +134,8 @@ local function setup()
       if copy_error then return nil, copy_error end
       return copy_result
     end,
+    layout = { block = function(value) return value end },
+    session = { new_window = function(args) created = args; return { window_id = "window:new" } end },
   }
 end
 
@@ -97,11 +150,22 @@ test("capture follows the requested remote pane and reads every chunk", function
   assert(calls[3].args.id == 42 and calls[3].args.offset == #capture.content + 4)
 end)
 
-test("opening uses the invoking client's browser action", function()
+test("a pane without URLs still opens an empty picker", function()
+  setup()
+  capture.content = "no links"
+  urls.pick(ctx)
+  assert(#picks == 1 and #picks[1].items == 0)
+  assert(#queued == 0 and copied == nil)
+end)
+
+test("URL actions list copy first and open second, opening through the client", function()
   setup()
   answers = { { id = "https://new.test" }, { id = "open" } }
   urls.pick(ctx)
   assert(#picks == 2 and picks[1].items[1].id == "https://new.test")
+  assert(picks[1].items[1].detail == "url")
+  assert(#picks[2].items == 2)
+  assert(picks[2].items[1].id == "copy" and picks[2].items[2].id == "open")
   assert(#queued == 1 and queued[1].action == "client.url.open")
   assert(queued[1].args.url == "https://new.test" and copied == nil)
 end)
@@ -109,10 +173,43 @@ end)
 test("copy sends the exact URL as stdin without opening a browser", function()
   setup()
   local url = "https://example.com/?x=1&y=%24%28test%29"
-  capture.content = url
+  capture.content = "[Example page](" .. url .. ")"
   answers = { { id = url }, { id = "copy" } }
   urls.pick(ctx)
+  assert(picks[1].items[1].title == "Example page: " .. url)
   assert(copied == url and #queued == 0)
+end)
+
+test("existing paths join URLs with type labels and copy is the first path action", function()
+  setup()
+  capture.content = 'https://example.com\n[Source](src/main.lua:42)\nmissing.lua'
+  file_listings.src = { path = "/remote/project/src", entries = { { name = "main.lua", file = true } } }
+  answers = { { id = "/remote/project/src/main.lua" }, { id = "copy" } }
+  urls.pick(ctx)
+  assert(#picks[1].items == 2 and picks[1].items[1].detail == "path" and picks[1].items[2].detail == "url")
+  assert(picks[1].items[1].title == "Source: /remote/project/src/main.lua:42")
+  assert(picks[2].items[1].title == "Copy path" and picks[2].items[2].title == "Open in Neovim")
+  assert(copied == "/remote/project/src/main.lua" and #queued == 0 and created == nil)
+end)
+
+test("quoted paths with spaces open in Neovim on the pane's host", function()
+  setup()
+  capture.content = '"/remote/project/my notes.md"'
+  file_listings["/remote/project"] = { path = "/remote/project", entries = { { name = "my notes.md", file = true } } }
+  answers = { { id = "/remote/project/my notes.md" }, { id = "open" } }
+  urls.pick(ctx)
+  assert(created.session_id == ctx.session_id)
+  assert(table.concat(created.layout.options.command, "|") == "nvim|--|/remote/project/my notes.md")
+  assert(copied == nil and #queued == 0)
+end)
+
+test("different spellings of a file deduplicate by resolved path", function()
+  setup()
+  capture.content = 'src/main.lua:10\n/remote/project/src/main.lua:42'
+  local listing = { path = "/remote/project/src", entries = { { name = "main.lua", file = true } } }
+  file_listings.src, file_listings["/remote/project/src"] = listing, listing
+  local items = urls.collect(ctx)
+  assert(#items == 1 and items[1].id == "/remote/project/src/main.lua" and items[1].line == 42)
 end)
 
 test("cancelling either native menu changes nothing", function()
@@ -124,7 +221,7 @@ test("cancelling either native menu changes nothing", function()
   end
 end)
 
-test("capture, empty results, UI, and clipboard errors are reported", function()
+test("capture, UI, and clipboard errors are reported", function()
   local function fails(message)
     local ok, err = pcall(urls.pick, ctx)
     assert(not ok and tostring(err):find(message, 1, true), tostring(err))
@@ -134,9 +231,6 @@ test("capture, empty results, UI, and clipboard errors are reported", function()
   capture_error = "Remote pane disappeared"
   fails(capture_error)
   assert(#picks == 0)
-  setup()
-  capture.content = "no links"
-  fails("No URLs found")
   setup()
   answers = { { reason = "unsupported" } }
   fails("unsupported")

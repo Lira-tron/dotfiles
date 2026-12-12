@@ -1,0 +1,89 @@
+-- Run from the Rex config directory: lua tests/test_paths.lua
+local paths = dofile(arg[1] or "paths.lua")
+local ctx = { block_id = "block:remote", session_id = "session:remote", server = "devbox" }
+local calls, created
+
+local function test(name, fn)
+  local ok, err = pcall(fn)
+  assert(ok, name .. ": " .. tostring(err))
+  print("PASS: " .. name)
+end
+
+local function setup()
+  calls, created = {}, nil
+  rex = {
+    block = { call = function(creator, method, args)
+      assert(creator == "com.superlogical.terminal" and method == "list_dir")
+      assert(args.block_id == ctx.block_id and args.files)
+      calls[#calls + 1] = args
+      return { path = "/remote/project/src", status = "ok", entries = {
+        { name = "main.lua", file = true }, { name = "other.lua", file = true },
+        { name = "my notes.md", file = true }, { name = "directory", file = false },
+      }, truncated = false }
+    end },
+    layout = { block = function(value) return value end },
+    session = { new_window = function(args) created = args; return { window_id = "window:new" } end },
+  }
+end
+
+test("paths are distinguished from URLs and ordinary prose", function()
+  for _, value in ipairs({ "/tmp/a", "~/notes/file.md", "src/main.lua:12:3", "README.md", "file:///tmp/a" }) do
+    assert(paths.candidate(value), value)
+  end
+  for _, value in ipairs({ "https://example.com/a", "www.example.com/a", "hello", "foo\nbar" }) do
+    assert(not paths.candidate(value), value)
+  end
+end)
+
+test("relative paths resolve on the pane's host and reuse directory listings", function()
+  setup()
+  local resolve = paths.resolver(ctx)
+  local first = resolve("src/main.lua:42:7")
+  local second = resolve("src/other.lua")
+  assert(first.path == "/remote/project/src/main.lua" and first.line == 42)
+  assert(second.path == "/remote/project/src/other.lua" and second.line == nil)
+  assert(#calls == 1 and calls[1].path == "src")
+  assert(resolve("src/missing.lua") == nil and resolve("src/directory") == nil)
+end)
+
+test("file URLs decode spaces and remote authority is not treated as a local file", function()
+  setup()
+  local resolve = paths.resolver(ctx)
+  local file = resolve("file://localhost/remote/project/src/my%20notes.md")
+  assert(file.path == "/remote/project/src/my notes.md")
+  assert(calls[1].path == "/remote/project/src")
+  assert(resolve("file://other-host/tmp/main.lua") == nil and #calls == 1)
+end)
+
+test("truncated listings are narrowed to the requested filename", function()
+  setup()
+  rex.block.call = function(_, _, args)
+    calls[#calls + 1] = args
+    return { path = "/remote/project/src", entries = args.prefix and { { name = "main.lua", file = true } } or {},
+      truncated = not args.prefix }
+  end
+  local file = paths.resolver(ctx)("src/main.lua")
+  assert(file.path == "/remote/project/src/main.lua")
+  assert(#calls == 2 and calls[2].prefix == "main.lua")
+end)
+
+test("Neovim opens in a new tab of the file's session using literal arguments", function()
+  setup()
+  local result = paths.open(ctx, { path = "/remote/project/a b.lua", line = 42 })
+  assert(result.window_id == "window:new" and created.session_id == ctx.session_id)
+  local command = created.layout.options.command
+  assert(table.concat(command, "|") == "nvim|+42|--|/remote/project/a b.lua")
+  assert(created.layout.options.cwd == "/remote/project")
+  paths.open(ctx, { path = "/README.md" })
+  assert(created.layout.options.cwd == "/")
+end)
+
+test("file-host and tab-creation failures are surfaced", function()
+  setup()
+  rex.block.call = function() return nil, "Host disconnected" end
+  local ok, err = pcall(paths.resolver(ctx), "src/main.lua")
+  assert(not ok and err == "Host disconnected")
+  rex.session.new_window = function() return nil, "Cannot create tab" end
+  ok, err = pcall(paths.open, ctx, { path = "/remote/project/main.lua" })
+  assert(not ok and err == "Cannot create tab")
+end)
