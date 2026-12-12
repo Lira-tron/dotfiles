@@ -193,7 +193,7 @@ test("existing paths join URLs with type labels and copy is the first path actio
   file_listings.src = { path = "/remote/project/src", entries = { { name = "main.lua", file = true } } }
   answers = { { id = "/remote/project/src/main.lua" }, { id = "copy" } }
   urls.pick(ctx)
-  assert(#picks[1].items == 2 and picks[1].items[1].detail == "path" and picks[1].items[2].detail == "url")
+  assert(#picks[1].items == 2 and picks[1].items[1].detail == "files" and picks[1].items[2].detail == "url")
   assert(picks[1].items[1].title == "main.lua:42" and picks[1].items[1].subtitle == "Source · /remote/project/src/main.lua")
   assert(picks[2].items[1].title == "Copy path" and picks[2].items[2].title == "Open in Neovim")
   assert(copied == "/remote/project/src/main.lua" and #queued == 0 and created == nil)
@@ -208,7 +208,30 @@ test("long path display preserves the filename and copies the full path", functi
   answers = { { id = path }, { id = "copy" } }
   urls.pick(ctx)
   assert(picks[1].items[1].title == "urls.lua" and picks[1].items[1].subtitle == "…/dotfiles/home/.config/rex/urls.lua")
-  assert(picks[1].items[1].detail == "path" and copied == path)
+  assert(picks[1].items[1].detail == "files" and copied == path)
+end)
+
+test("directories appear as dir alongside files and URLs with Copy path first", function()
+  setup()
+  capture.content = "https://example.com\n/remote/project/main.lua\n/remote/project/folder/"
+  file_listings["/remote/project"] = { path = "/remote/project", status = "ok", entries = {
+    { name = "main.lua", file = true }, { name = "folder", file = false },
+  } }
+  answers = { { id = "/remote/project/folder" }, { id = "copy" } }
+  urls.pick(ctx)
+  assert(#picks[1].items == 3)
+  assert(picks[1].items[1].detail == "dir" and picks[1].items[1].icon == "folder")
+  assert(picks[1].items[1].title == "folder" and picks[1].items[1].subtitle == "/remote/project/folder")
+  assert(picks[1].items[2].detail == "files" and picks[1].items[3].detail == "url")
+  assert(picks[2].items[1].title == "Copy path" and picks[2].items[2].title == "Open in Neovim")
+  assert(copied == "/remote/project/folder" and created == nil and #queued == 0)
+end)
+
+test("no URLs or existing filesystem entries still shows an empty picker", function()
+  setup()
+  capture.content = "/missing/file.lua /missing/directory/"
+  urls.pick(ctx)
+  assert(#picks == 1 and #picks[1].items == 0 and copied == nil and #queued == 0)
 end)
 
 test("quoted paths with spaces open in Neovim on the pane's host", function()

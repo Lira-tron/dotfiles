@@ -18,7 +18,7 @@ function M.resolver(ctx)
     if not result then error(err, 0) end
     local files = {}
     for _, entry in ipairs(result.entries or {}) do files[entry.name] = entry.file == true end
-    return { path = result.path, files = files, truncated = result.truncated }
+    return { path = result.path, files = files, truncated = result.truncated, status = result.status }
   end
   return function(value)
     if value:match("^file://") then
@@ -29,14 +29,27 @@ function M.resolver(ctx)
     local path, line = value:match("^(.-):(%d+):%d+$")
     if not path then path, line = value:match("^(.-):(%d+)$") end
     path = path or value
+    local requires_directory = path:sub(-1) == "/"
+    path = path:gsub("/+$", "")
+    if path == "" then path = "/" end
+    if path == "/" or path == "~" or path == "." or path == ".." then
+      if not directories[path] then directories[path] = listing(path) end
+      local found = directories[path]
+      if found.status == "ok" then return { path = found.path, directory = true } end
+      return
+    end
     local directory, name = path:match("^(.*)/([^/]+)$")
     if not directory then directory, name = ".", path end
     if directory == "" then directory = "/" end
     if not directories[directory] then directories[directory] = listing(directory) end
     local found = directories[directory]
-    if not found.files[name] and found.truncated then found = listing(directory, name) end
-    if not found.files[name] then return end
-    return { path = found.path:gsub("/+$", "") .. "/" .. name, line = tonumber(line) }
+    if found.files[name] == nil and found.truncated then found = listing(directory, name) end
+    if found.files[name] == nil then return end
+    if requires_directory and found.files[name] then return end
+    return {
+      path = found.path:gsub("/+$", "") .. "/" .. name,
+      line = found.files[name] and tonumber(line) or nil, directory = not found.files[name],
+    }
   end
 end
 
@@ -46,10 +59,10 @@ function M.open(ctx, file)
   command[#command + 1], command[#command + 2] = "--", file.path
   local window, err = rex.session.new_window({
     session_id = ctx.session_id,
-    window_label = "nvim: " .. file.path:match("[^/]+$"),
+    window_label = "nvim: " .. (file.path:match("[^/]+$") or "/"),
     layout = rex.layout.block({
       flavor = TERMINAL .. ".shell",
-      options = { command = command, cwd = file.path:match("^(.+)/") or "/" },
+      options = { command = command, cwd = file.directory and file.path or (file.path:match("^(.+)/") or "/") },
     }),
   })
   if not window then error(err, 0) end

@@ -111,13 +111,16 @@ function M.collect(ctx)
       local file = resolve(item.id)
       if file then
         item.id, item.path, item.line = file.path, file.path, file.line
-        local filename = file.path:match("[^/]+$")
+        item.directory = file.directory
+        item.detail, item.icon = file.directory and "dir" or "files", file.directory and "folder" or "document"
+        local filename = file.path:match("[^/]+$") or "/"
         item.title = filename
         if file.line then item.title = item.title .. ":" .. file.line end
         local directory = file.path:match("^(.+)/") or "/"
         local tail = directory:match("([^/]+/[^/]+/[^/]+/[^/]+)$")
         if tail and directory ~= "/" .. tail then directory = "…/" .. tail end
-        item.subtitle = (item.label and (item.label .. " · ") or "") .. directory:gsub("/$", "") .. "/" .. filename
+        local displayed_path = file.path == "/" and "/" or directory:gsub("/$", "") .. "/" .. filename
+        item.subtitle = (item.label and (item.label .. " · ") or "") .. displayed_path
       else
         item = nil
       end
@@ -159,7 +162,7 @@ function M.pick(ctx)
   if not url then return end
   local selected
   for _, item in ipairs(items) do if item.id == url then selected = item end end
-  local is_path = selected.detail == "path"
+  local is_path = selected.detail ~= "url"
   local action, why, detail = rex.ui.pick({
     title = selected.title,
     items = {
