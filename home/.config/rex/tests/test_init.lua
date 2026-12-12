@@ -24,6 +24,11 @@ assert(bindings["ctrl+a>g"] == "session.switch")
 assert(bindings["ctrl+a>w"] == "session.switch")
 print("PASS: session creation uses its own picker and existing shortcuts stay intact")
 
+assert(bindings["shift+cmd+u"] == "url_picker_native")
+assert(actions.url_picker_native.run == require("urls").pick)
+assert(actions.url_picker_native.title == "Open or Copy URL…")
+print("PASS: Shift+Cmd+U opens the native URL picker")
+
 local process, queued
 rex.block = {
   call = function(creator, method, args)
