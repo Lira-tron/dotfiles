@@ -1,7 +1,7 @@
 -- Run from the Rex config directory: lua tests/test_paths.lua
 local paths = dofile(arg[1] or "paths.lua")
 local ctx = { block_id = "block:remote", session_id = "session:remote", server = "devbox" }
-local calls, created
+local calls, created, selected, selection_error
 
 local function test(name, fn)
   local ok, err = pcall(fn)
@@ -10,7 +10,7 @@ local function test(name, fn)
 end
 
 local function setup()
-  calls, created = {}, nil
+  calls, created, selected, selection_error = {}, nil, nil, nil
   rex = {
     block = { call = function(creator, method, args)
       assert(creator == "com.superlogical.terminal" and method == "list_dir")
@@ -23,6 +23,11 @@ local function setup()
     end },
     layout = { block = function(value) return value end },
     session = { new_window = function(args) created = args; return { window_id = "window:new" } end },
+    exec = function(argv, opts)
+      if argv[1] == "/bin/zsh" then return { ok = true, stdout = "/usr/bin:/bin\n" } end
+      selected = { argv = argv, opts = opts }
+      return { ok = not selection_error, stderr = selection_error or "" }
+    end,
   }
 end
 
@@ -74,8 +79,25 @@ test("Neovim opens in a new tab of the file's session using literal arguments", 
   local command = created.layout.options.command
   assert(table.concat(command, "|") == "nvim|+42|--|/remote/project/a b.lua")
   assert(created.layout.options.cwd == "/remote/project")
+  assert(table.concat(selected.argv, "|") == "rex|-S|devbox|do|session.select|session_id=session:remote|window_id=window:new")
+  for _, name in ipairs({ "REX_SERVER", "REX_SESSION", "REX_BLOCK", "REX_CLIENT" }) do
+    assert(selected.opts.env[name] == false, "selection must not inherit " .. name)
+  end
   paths.open(ctx, { path = "/README.md" })
   assert(created.layout.options.cwd == "/")
+end)
+
+test("local files select the exact new local tab", function()
+  setup()
+  paths.open({ session_id = "session:local" }, { path = "/tmp/file.lua" })
+  assert(table.concat(selected.argv, "|") == "rex|do|session.select|session_id=session:local|window_id=window:new")
+end)
+
+test("selection failures are reported without creating another tab", function()
+  setup()
+  selection_error = "Client not available"
+  local ok, err = pcall(paths.open, ctx, { path = "/tmp/file.lua" })
+  assert(not ok and err == selection_error and created ~= nil)
 end)
 
 test("file-host and tab-creation failures are surfaced", function()
@@ -86,4 +108,5 @@ test("file-host and tab-creation failures are surfaced", function()
   rex.session.new_window = function() return nil, "Cannot create tab" end
   ok, err = pcall(paths.open, ctx, { path = "/remote/project/main.lua" })
   assert(not ok and err == "Cannot create tab")
+  assert(selected == nil, "a failed creation must not switch tabs")
 end)

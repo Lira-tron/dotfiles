@@ -1,4 +1,5 @@
 local M = {}
+local fs = require("files")
 local TERMINAL = "com.superlogical.terminal"
 
 function M.candidate(value)
@@ -52,6 +53,17 @@ function M.open(ctx, file)
     }),
   })
   if not window then error(err, 0) end
+  -- Select through the owning host; the Mac does not follow server focus automatically.
+  local select = { "rex", "do", "session.select", "session_id=" .. ctx.session_id, "window_id=" .. window.window_id }
+  if ctx.server then
+    table.insert(select, 2, ctx.server)
+    table.insert(select, 2, "-S")
+  end
+  local env = fs.env()
+  env.REX_SERVER, env.REX_SESSION, env.REX_BLOCK, env.REX_CLIENT = false, false, false, false
+  local result, select_error = rex.exec(select, { env = env })
+  if not result then error(select_error, 0) end
+  if not result.ok then error(result.stderr, 0) end
   return window
 end
 

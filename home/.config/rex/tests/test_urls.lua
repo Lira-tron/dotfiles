@@ -100,12 +100,12 @@ test("URLs retain escaped characters and non-web schemes", function()
   expect_urls("No links here.", {})
 end)
 
-local calls, picks, queued, copied, answers, capture, capture_error, chunks, copy_error, copy_result, file_listings, created
+local calls, picks, queued, copied, answers, capture, capture_error, chunks, copy_error, copy_result, file_listings, created, selected_tab
 local ctx = { block_id = "block:remote", session_id = "session:remote", server = "devbox" }
 local function setup()
   calls, picks, queued, answers, chunks = {}, {}, {}, {}, {}
   copied, capture_error, copy_error = nil, nil, nil
-  file_listings, created = {}, nil
+  file_listings, created, selected_tab = {}, nil, nil
   capture = { content = "https://old.test\nhttps://new.test" }
   copy_result = { ok = true }
   rex = {
@@ -131,6 +131,11 @@ local function setup()
       queued[#queued + 1] = { action = action, args = args }
     end },
     exec = function(argv, opts)
+      if argv[1] == "/bin/zsh" then return { ok = true, stdout = "/usr/bin:/bin\n" } end
+      if argv[1] == "rex" then
+        selected_tab = argv
+        return { ok = true, stdout = "" }
+      end
       assert(#argv == 1 and argv[1] == "/usr/bin/pbcopy", "copy must execute on the Mac")
       copied = opts.stdin
       if copy_error then return nil, copy_error end
@@ -214,6 +219,7 @@ test("quoted paths with spaces open in Neovim on the pane's host", function()
   urls.pick(ctx)
   assert(created.session_id == ctx.session_id)
   assert(table.concat(created.layout.options.command, "|") == "nvim|--|/remote/project/my notes.md")
+  assert(table.concat(selected_tab, "|") == "rex|-S|devbox|do|session.select|session_id=session:remote|window_id=window:new")
   assert(copied == nil and #queued == 0)
 end)
 
