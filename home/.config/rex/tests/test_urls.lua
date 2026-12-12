@@ -189,7 +189,7 @@ test("existing paths join URLs with type labels and copy is the first path actio
   answers = { { id = "/remote/project/src/main.lua" }, { id = "copy" } }
   urls.pick(ctx)
   assert(#picks[1].items == 2 and picks[1].items[1].detail == "path" and picks[1].items[2].detail == "url")
-  assert(picks[1].items[1].title == "main.lua:42" and picks[1].items[1].subtitle == "Source · /remote/project/src")
+  assert(picks[1].items[1].title == "main.lua:42" and picks[1].items[1].subtitle == "Source · /remote/project/src/main.lua")
   assert(picks[2].items[1].title == "Copy path" and picks[2].items[2].title == "Open in Neovim")
   assert(copied == "/remote/project/src/main.lua" and #queued == 0 and created == nil)
 end)
@@ -202,7 +202,7 @@ test("long path display preserves the filename and copies the full path", functi
   file_listings[directory] = { path = directory, entries = { { name = "urls.lua", file = true } } }
   answers = { { id = path }, { id = "copy" } }
   urls.pick(ctx)
-  assert(picks[1].items[1].title == "urls.lua" and picks[1].items[1].subtitle == "…/dotfiles/home/.config/rex")
+  assert(picks[1].items[1].title == "urls.lua" and picks[1].items[1].subtitle == "…/dotfiles/home/.config/rex/urls.lua")
   assert(picks[1].items[1].detail == "path" and copied == path)
 end)
 

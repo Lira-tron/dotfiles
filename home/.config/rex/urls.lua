@@ -111,12 +111,13 @@ function M.collect(ctx)
       local file = resolve(item.id)
       if file then
         item.id, item.path, item.line = file.path, file.path, file.line
-        item.title = file.path:match("[^/]+$")
+        local filename = file.path:match("[^/]+$")
+        item.title = filename
         if file.line then item.title = item.title .. ":" .. file.line end
         local directory = file.path:match("^(.+)/") or "/"
         local tail = directory:match("([^/]+/[^/]+/[^/]+/[^/]+)$")
         if tail and directory ~= "/" .. tail then directory = "…/" .. tail end
-        item.subtitle = (item.label and (item.label .. " · ") or "") .. directory
+        item.subtitle = (item.label and (item.label .. " · ") or "") .. directory:gsub("/$", "") .. "/" .. filename
       else
         item = nil
       end
