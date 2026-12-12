@@ -65,18 +65,18 @@ test("OSC hyperlinks survive while colors and terminal titles are removed", func
   })
 end)
 
-test("named terminal links show their label followed by the destination", function()
+test("named terminal links show their label above the destination", function()
   local url = "https://example.com/markdown-test"
   local items = urls.items("\27]8;;" .. url .. "\27\\\27[1mExample\27[1Cpage\27[0m\27]8;;\27\\")
   assert(#items == 1 and items[1].id == url)
-  assert(items[1].title == "Example page: " .. url)
+  assert(items[1].title == "Example page" and items[1].subtitle == url)
 end)
 
 test("literal Markdown labels and balanced URL parentheses are preserved", function()
   local url = "https://example.org/wiki/Test_(example)"
   local items = urls.items("[Example page](" .. url .. ")")
   assert(#items == 1 and items[1].id == url)
-  assert(items[1].title == "Example page: " .. url)
+  assert(items[1].title == "Example page" and items[1].subtitle == url)
 end)
 
 test("deduplication keeps the latest label across rendered and literal Markdown", function()
@@ -84,11 +84,13 @@ test("deduplication keeps the latest label across rendered and literal Markdown"
   local rendered = "\27]8;;" .. url .. "\7Rendered label\27]8;;\7"
   local literal = "[Literal label](" .. url .. ")"
   local items = urls.items(literal .. "\nhttps://middle.test\n" .. rendered)
-  assert(#items == 2 and items[1].id == url and items[1].title == "Rendered label: " .. url)
+  assert(#items == 2 and items[1].id == url and items[1].title == "Rendered label" and items[1].subtitle == url)
   items = urls.items(rendered .. "\nhttps://middle.test\n" .. literal)
-  assert(#items == 2 and items[1].id == url and items[1].title == "Literal label: " .. url)
+  assert(#items == 2 and items[1].id == url and items[1].title == "Literal label" and items[1].subtitle == url)
   items = urls.items("\27]8;;" .. url .. "\7" .. url .. "\27]8;;\7")
-  assert(#items == 1 and items[1].title == url, "a URL label must not repeat the URL")
+  assert(#items == 1 and items[1].title == url and items[1].subtitle == nil, "a URL label must not repeat the URL")
+  items = urls.items(url)
+  assert(items[1].title == url and items[1].subtitle == nil, "an unlabeled link uses the URL itself")
 end)
 
 test("URLs retain escaped characters and non-web schemes", function()
@@ -176,7 +178,7 @@ test("copy sends the exact URL as stdin without opening a browser", function()
   capture.content = "[Example page](" .. url .. ")"
   answers = { { id = url }, { id = "copy" } }
   urls.pick(ctx)
-  assert(picks[1].items[1].title == "Example page: " .. url)
+  assert(picks[1].items[1].title == "Example page" and picks[1].items[1].subtitle == url)
   assert(copied == url and #queued == 0)
 end)
 
@@ -187,9 +189,21 @@ test("existing paths join URLs with type labels and copy is the first path actio
   answers = { { id = "/remote/project/src/main.lua" }, { id = "copy" } }
   urls.pick(ctx)
   assert(#picks[1].items == 2 and picks[1].items[1].detail == "path" and picks[1].items[2].detail == "url")
-  assert(picks[1].items[1].title == "Source: /remote/project/src/main.lua:42")
+  assert(picks[1].items[1].title == "main.lua:42" and picks[1].items[1].subtitle == "Source · /remote/project/src")
   assert(picks[2].items[1].title == "Copy path" and picks[2].items[2].title == "Open in Neovim")
   assert(copied == "/remote/project/src/main.lua" and #queued == 0 and created == nil)
+end)
+
+test("long path display preserves the filename and copies the full path", function()
+  setup()
+  local directory = "/Volumes/workplace/project/src/project/dotfiles/dotfiles/home/.config/rex"
+  local path = directory .. "/urls.lua"
+  capture.content = path
+  file_listings[directory] = { path = directory, entries = { { name = "urls.lua", file = true } } }
+  answers = { { id = path }, { id = "copy" } }
+  urls.pick(ctx)
+  assert(picks[1].items[1].title == "urls.lua" and picks[1].items[1].subtitle == "…/dotfiles/home/.config/rex")
+  assert(picks[1].items[1].detail == "path" and copied == path)
 end)
 
 test("quoted paths with spaces open in Neovim on the pane's host", function()

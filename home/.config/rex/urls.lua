@@ -80,7 +80,7 @@ function M.items(text)
   for url in pairs(latest) do
     local is_path = paths.candidate(url)
     items[#items + 1] = {
-      id = url, label = titles[url], title = titles[url] and (titles[url] .. ": " .. url) or url,
+      id = url, label = titles[url], title = titles[url] or url, subtitle = titles[url] and url or nil,
       icon = is_path and "document" or "link", detail = is_path and "path" or "url",
     }
   end
@@ -111,8 +111,12 @@ function M.collect(ctx)
       local file = resolve(item.id)
       if file then
         item.id, item.path, item.line = file.path, file.path, file.line
-        item.title = (item.label and (item.label .. ": ") or "") .. file.path
+        item.title = file.path:match("[^/]+$")
         if file.line then item.title = item.title .. ":" .. file.line end
+        local directory = file.path:match("^(.+)/") or "/"
+        local tail = directory:match("([^/]+/[^/]+/[^/]+/[^/]+)$")
+        if tail and directory ~= "/" .. tail then directory = "…/" .. tail end
+        item.subtitle = (item.label and (item.label .. " · ") or "") .. directory
       else
         item = nil
       end
@@ -130,12 +134,12 @@ local function choose(items)
     local page = {}
     for i = first, math.min(first + page_size - 1, #items) do
       local item = items[i]
-      page[#page + 1] = { id = item.id, title = item.title, icon = item.icon, detail = item.detail }
+      page[#page + 1] = { id = item.id, title = item.title, subtitle = item.subtitle, icon = item.icon, detail = item.detail }
     end
     if first > 1 then page[#page + 1] = { id = "newer", title = "Newer URLs…" } end
     if first + page_size <= #items then page[#page + 1] = { id = "older", title = "Older URLs…" } end
     local choice, why, detail = rex.ui.pick({
-      title = "URLs and paths · newest first", placeholder = "Filter URLs and paths", items = page,
+      title = "URLs and paths", placeholder = "Url and Paths", items = page,
     })
     if choice == "older" then
       first = first + page_size
