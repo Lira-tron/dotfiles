@@ -146,6 +146,56 @@ local function setup()
   }
 end
 
+local status_bar = "  \27[33mGPT-6-Astra (Global) xhigh\27[0m · Context 50% used · "
+  .. "\27[32m/remote/project\27[0m · main · No changes · Main [default]\n"
+
+test("the status-bar directory is last while all other entries stay newest first", function()
+  setup()
+  capture.content = "https://old.test\n/remote/project/main.lua\n/remote/project/folder/\nhttps://new.test\n" .. status_bar
+  file_listings["/remote"] = { path = "/remote", entries = { { name = "project", file = false } } }
+  file_listings["/remote/project"] = { path = "/remote/project", entries = {
+    { name = "main.lua", file = true }, { name = "folder", file = false },
+  } }
+  local items = urls.collect(ctx)
+  local expected = { "https://new.test", "/remote/project/folder", "/remote/project/main.lua", "https://old.test", "/remote/project" }
+  assert(#items == #expected)
+  for i, id in ipairs(expected) do assert(items[i].id == id, "unexpected ordering at " .. i .. ": " .. items[i].id) end
+end)
+
+test("a repeated status-bar directory stays last without a duplicate row", function()
+  setup()
+  capture.content = "https://old.test\n./project/\nhttps://new.test\n" .. status_bar
+  local listing = { path = "/remote", entries = { { name = "project", file = false } } }
+  file_listings["/remote"], file_listings["."] = listing, listing
+  local items = urls.collect(ctx)
+  assert(#items == 3 and items[1].id == "https://new.test" and items[2].id == "https://old.test")
+  assert(items[3].id == "/remote/project" and items[3].detail == "dir")
+  capture.content = status_bar
+  items = urls.collect(ctx)
+  assert(#items == 1 and items[1].id == "/remote/project", "the status directory must remain available")
+end)
+
+test("the status directory stays last above the terminal shortcut-hint row", function()
+  setup()
+  capture.content = "https://old.test\nhttps://new.test\n" .. status_bar
+    .. "  \27[1m←\27[0m for agents · ? for shortcuts\27[80CVim: Insert · 1 warning · f2 to view\n"
+  file_listings["/remote"] = { path = "/remote", entries = { { name = "project", file = false } } }
+  local items = urls.collect(ctx)
+  assert(#items == 3 and items[1].id == "https://new.test" and items[2].id == "https://old.test")
+  assert(items[3].id == "/remote/project")
+end)
+
+test("ordinary directories and status-like body text keep their chronological order", function()
+  setup()
+  file_listings["/remote"] = { path = "/remote", entries = { { name = "project", file = false } } }
+  capture.content = "https://old.test\n/remote/project\n"
+  local items = urls.collect(ctx)
+  assert(items[1].id == "/remote/project" and items[2].id == "https://old.test")
+  capture.content = "https://old.test\n" .. status_bar .. "https://new.test\n"
+  items = urls.collect(ctx)
+  assert(items[1].id == "https://new.test" and items[2].id == "/remote/project" and items[3].id == "https://old.test")
+end)
+
 test("capture follows the requested remote pane and reads every chunk", function()
   setup()
   capture = { content = "https://old.test\nhttps://new.", id = 42, eof = false }
@@ -158,11 +208,13 @@ test("capture follows the requested remote pane and reads every chunk", function
 end)
 
 test("a pane without URLs still opens an empty picker", function()
-  setup()
-  capture.content = "no links"
-  urls.pick(ctx)
-  assert(#picks == 1 and #picks[1].items == 0)
-  assert(#queued == 0 and copied == nil)
+  for _, content in ipairs({ "no links", "", " \r\n " }) do
+    setup()
+    capture.content = content
+    urls.pick(ctx)
+    assert(#picks == 1 and #picks[1].items == 0)
+    assert(#queued == 0 and copied == nil)
+  end
 end)
 
 test("URL actions list copy first and open second, opening through the client", function()

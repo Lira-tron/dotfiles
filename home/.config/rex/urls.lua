@@ -26,9 +26,26 @@ local function destination(url)
   if url:match("^%a[%w+.-]*://[%w%[/]") then return url end
 end
 
+local function last_line(text, finish)
+  finish = finish or #text
+  while finish > 0 and text:sub(finish, finish):match("%s") do finish = finish - 1 end
+  local start = finish
+  while start > 0 do
+    local char = text:sub(start, start)
+    if char == "\r" or char == "\n" then break end
+    start = start - 1
+  end
+  return start + 1, text:sub(start + 1, finish)
+end
+
 function M.items(text)
   -- Rex renders blank cells as cursor-forward escapes; keep those word boundaries.
   text = text:gsub("\27%[%d*C", " "):gsub("\27%[[0-?]*[ -/]*[@-~]", "")
+  local footer_start, footer = last_line(text)
+  if footer:match("^%s*←%s+for agents%s+·%s+%?%s+for shortcuts") then
+    footer_start, footer = last_line(text, footer_start - 1)
+  end
+  local status_path = footer:match("Context%s+%d+%%%s+used%s+·%s+(.-)%s+·.-%s+Main%s+%[[^%]]+%]%s*$")
   local links = {}
   local function named(url, label)
     url = destination(url) or (paths.candidate(url) and url)
@@ -82,6 +99,7 @@ function M.items(text)
     items[#items + 1] = {
       id = url, label = titles[url], title = titles[url] or url, subtitle = titles[url] and url or nil,
       icon = is_path and "document" or "link", detail = is_path and "path" or "url",
+      status_bar = is_path and url == status_path or nil,
     }
   end
   table.sort(items, function(a, b) return latest[a.id] > latest[b.id] end)
@@ -104,7 +122,7 @@ function M.collect(ctx)
     if not snapshot then error(err, 0) end
     parts[#parts + 1], offset = snapshot.data, offset + #snapshot.data
   end
-  local items, seen = {}, {}
+  local items, seen, status_item = {}, {}, nil
   local resolve = paths.resolver(ctx)
   for _, item in ipairs(M.items(table.concat(parts))) do
     if item.detail == "path" then
@@ -126,9 +144,15 @@ function M.collect(ctx)
       end
     end
     if item and not seen[item.id] then
-      seen[item.id], items[#items + 1] = true, item
+      seen[item.id] = true
+      if item.directory and item.status_bar then
+        status_item = item
+      else
+        items[#items + 1] = item
+      end
     end
   end
+  if status_item then items[#items + 1] = status_item end
   return items
 end
 
