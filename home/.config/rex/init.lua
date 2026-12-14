@@ -136,6 +136,6 @@ rex.action({
   description = "Pick a URL, file, or directory from this pane's screen and scrollback, newest first",
   run = require("urls").pick,
 })
-rex.bind("shift+cmd+u", "url_picker_native")
+rex.bind("shift+cmd+c", "url_picker_native")
 
 do local ok, e = pcall(dofile, "/home/limonoct/.local/share/rex-revive/init.lua") if not ok then local f = io.open("/home/limonoct/.local/state/rex-revive/load-errors.log", "a") if f then f:write(os.date("%Y-%m-%d %H:%M:%S "), tostring(e), "\n") f:close() end end end -- rex-revive
