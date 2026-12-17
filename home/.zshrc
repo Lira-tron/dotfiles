@@ -263,28 +263,28 @@ function setJava () {
    echo "JAVA_HOME=$JAVA_HOME"
 }
 
-# alias ed='claude --dangerously-skip-permissions --aws-profile dev'
+# alias ed='claude --dangerously-skip-permissions'
 if [[ $HOST == dev-dsk* ]]; then
-  alias ed='env -u DISPLAY -u WAYLAND_DISPLAY codex --aws-profile dev'
+  alias ed='env -u DISPLAY -u WAYLAND_DISPLAY codex'
 else
-  alias ed='codex --aws-profile dev'
+  alias ed='codex'
 fi
-alias edd='claude agents --dangerously-skip-permissions --aws-profile dev'
-alias edr='claude -r --dangerously-skip-permissions --aws-profile dev'
-alias edrev='claude --agent reviewer --dangerously-skip-permissions --aws-profile dev'
-alias edgen='claude --agent gen --dangerously-skip-permissions --aws-profile dev'
-alias edgenr='claude --agent gen -r --dangerously-skip-permissions --aws-profile dev'
+alias edd='claude agents --dangerously-skip-permissions'
+alias edr='claude -r --dangerously-skip-permissions'
+alias edrev='claude --agent reviewer --dangerously-skip-permissions'
+alias edgen='claude --agent gen --dangerously-skip-permissions'
+alias edgenr='claude --agent gen -r --dangerously-skip-permissions'
 alias edcode='ralph run --config "$DOTFILES_DIR/dotfiles/ai/ralph/tdd-implementer.yml" -p '
-alias edplan='claude --agent planner --dangerously-skip-permissions --aws-profile dev'
-alias edplanr='claude --agent planner -r --dangerously-skip-permissions --aws-profile dev'
-alias edtech='claude --agent writer --dangerously-skip-permissions --aws-profile dev'
-alias edtechr='claude --agent writer -r --dangerously-skip-permissions --aws-profile dev'
-alias edtechn='_claude_pretty --agent writer --aws-profile dev --dangerously-skip-permissions -p "$@"; '
-alias edops='ed --agent ops --dangerously-skip-permissions --aws-profile dev'
-alias edopsr='ed --agent ops -r --dangerously-skip-permissions --aws-profile dev'
-alias edopsn='_claude_pretty --agent ops --dangerously-skip-permissions --aws-profile dev -p '
-alias edcom='CLAUDE_SKIP_SESSION_HISTORY=1 claude --agent committer --dangerously-skip-permissions --aws-profile dev'
-edcomn() { CLAUDE_SKIP_SESSION_HISTORY=1 _claude_pretty --agent committer --dangerously-skip-permissions --aws-profile dev -p "$@"; }
+alias edplan='claude --agent planner --dangerously-skip-permissions'
+alias edplanr='claude --agent planner -r --dangerously-skip-permissions'
+alias edtech='claude --agent writer --dangerously-skip-permissions'
+alias edtechr='claude --agent writer -r --dangerously-skip-permissions'
+alias edtechn='_claude_pretty --agent writer --dangerously-skip-permissions -p "$@"; '
+alias edops='ed --agent ops --dangerously-skip-permissions'
+alias edopsr='ed --agent ops -r --dangerously-skip-permissions'
+alias edopsn='_claude_pretty --agent ops --dangerously-skip-permissions -p '
+alias edcom='CLAUDE_SKIP_SESSION_HISTORY=1 claude --agent committer --dangerously-skip-permissions'
+edcomn() { CLAUDE_SKIP_SESSION_HISTORY=1 _claude_pretty --agent committer --dangerously-skip-permissions -p "$@"; }
 
 # Pretty-prints `claude -p` stream-json output as human-readable lines
 # Shows: thinking, text, tool calls (with command/file/pattern), tool results
